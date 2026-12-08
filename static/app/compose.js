@@ -200,6 +200,57 @@ function replyToMail(mail, all, source) {
     openTab(null, 'compose-content', 'mail-tabcontent', 'mail-tablinks');
 }
 
+function forwardMail(mail, source) {
+    clearComposeForm();
+    const subject = /^\s*(fwd?|fw):/i.test(mail.subject || '') ? mail.subject : 'Fwd: ' + (mail.subject || '');
+    const ct = mail.contentType || '';
+    const isPlainOriginal = ct.startsWith('text/plain') || ct.startsWith('text/calendar');
+
+    const headerLines = [
+        ['From', formatMailAddressList(mail.from)],
+        ['Date', mail.date ? new Date(mail.date).toLocaleString() : ''],
+        ['Subject', mail.subject || ''],
+        ['To', formatMailAddressList(mail.to)],
+        ['Cc', formatMailAddressList(mail.cc)],
+    ].filter(([, v]) => v);
+
+    document.getElementById('compose-subject').value = subject;
+    if (isPlainOriginal) {
+        const hdr = headerLines.map(([k, v]) => `${k}: ${v}`).join('\n');
+        const body = (mail.body || '').replace(/\r\n/g, '\n');
+        setComposeBody(`\n\n---------- Forwarded message ----------\n${hdr}\n\n${body}`, false);
+    } else {
+        // Same sanitizer config as the mail viewer, so the forwarded body matches what was displayed
+        const safeBody = DOMPurify.sanitize(mail.body || '', {
+            ALLOW_DATA_ATTR: false,
+            ADD_ATTR: ['style', 'bgcolor', 'color', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border'],
+        });
+        const hdr = headerLines.map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`).join('<br>');
+        setComposeBody(`<br><br><div>---------- Forwarded message ----------<br>${hdr}</div><br>${safeBody}`, true);
+    }
+    insertSignature();
+    openTab(null, 'compose-content', 'mail-tabcontent', 'mail-tablinks');
+
+    // Re-attach the original attachments. clearComposeForm replaces the array,
+    // so a fetch finishing after the user moved on to another compose is dropped.
+    if (source && source.account && source.mailbox && mail.attachments && mail.attachments.length > 0) {
+        const target = composeAttachments;
+        mail.attachments.forEach(async name => {
+            const url = `/api/attachment?account=${encodeURIComponent(source.account)}&mailbox=${encodeURIComponent(source.mailbox)}&uid=${encodeURIComponent(mail.uid)}&attachment=${encodeURIComponent(name)}`;
+            try {
+                const resp = await fetch(url, { credentials: 'include' });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const blob = await resp.blob();
+                if (target !== composeAttachments) return;
+                composeAttachments.push(new File([blob], name, { type: blob.type || 'application/octet-stream' }));
+                renderAttachments();
+            } catch (err) {
+                console.error('Failed to fetch attachment for forward:', name, err);
+            }
+        });
+    }
+}
+
 async function openDraft(accountName, mailboxName, uid) {
     const mail = await fetchMail(accountName, mailboxName, uid);
     document.getElementById('compose-to').value = formatMailAddressList(mail.to);

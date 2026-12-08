@@ -1643,6 +1643,7 @@ async function showMail(accountName, mailboxName, uid, e) {
 
     document.getElementById('reply-button').onclick = () => replyToMail(mailContent, false, { account: accountName, mailbox: mailboxName });
     document.getElementById('reply-all-button').onclick = () => replyToMail(mailContent, true, { account: accountName, mailbox: mailboxName });
+    document.getElementById('forward-button').onclick = () => forwardMail(mailContent, { account: accountName, mailbox: mailboxName });
 
     // Label add/remove handlers
     document.getElementById('add-label-button').onclick = async () => {
