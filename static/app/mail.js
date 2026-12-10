@@ -1764,6 +1764,8 @@ async function showMail(accountName, mailboxName, uid, e) {
         })
         .catch(() => {});
 
+    setupFilterHistoryButton(mailContent.filterHistory || []);
+
     document.getElementById('show-headers-button').onclick = () => {
         const headersList = document.getElementById('headers-list');
         headersList.innerHTML = '';
@@ -1847,6 +1849,56 @@ async function showMail(accountName, mailboxName, uid, e) {
         }
         document.getElementById('headers-overlay').style.display = 'block';
         document.getElementById('headers-modal').style.display = 'block';
+    };
+}
+
+// Shows which filters matched the open email (recorded server-side, keyed
+// by Message-ID so it survives moves). The button hides when none did.
+function setupFilterHistoryButton(hits) {
+    const btn = document.getElementById('filter-history-button');
+    const count = document.getElementById('filter-history-count');
+    if (!hits.length) {
+        btn.style.display = 'none';
+        btn.onclick = null;
+        return;
+    }
+    btn.style.display = 'inline-flex';
+    count.textContent = String(hits.length);
+    btn.onclick = () => {
+        const list = document.getElementById('filter-history-list');
+        list.innerHTML = '';
+        // Newest match first.
+        hits.slice().sort((a, b) => new Date(b.last) - new Date(a.last)).forEach(hit => {
+            const row = document.createElement('div');
+            row.className = 'header-row filter-history-row';
+
+            const name = document.createElement(hit.filterId ? 'a' : 'span');
+            name.className = 'header-key';
+            name.textContent = hit.filter || '(unnamed filter)';
+            if (hit.filterId) {
+                name.href = '#';
+                name.title = 'Edit this filter';
+                name.onclick = (ev) => {
+                    ev.preventDefault();
+                    document.getElementById('filter-history-overlay').style.display = 'none';
+                    document.getElementById('filter-history-modal').style.display = 'none';
+                    openFilterEditor(hit.filterId);
+                };
+            }
+            row.appendChild(name);
+
+            const detail = document.createElement('span');
+            detail.className = 'header-value';
+            const actions = (hit.actions || []).join(', ') || 'no actions';
+            const when = new Date(hit.last).toLocaleString();
+            const times = hit.count > 1 ? ` (${hit.count}×, first ${new Date(hit.first).toLocaleString()})` : '';
+            detail.textContent = `${actions}\nin ${hit.mailbox} · ${when}${times}`;
+            row.appendChild(detail);
+
+            list.appendChild(row);
+        });
+        document.getElementById('filter-history-overlay').style.display = 'block';
+        document.getElementById('filter-history-modal').style.display = 'block';
     };
 }
 

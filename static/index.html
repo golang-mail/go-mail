@@ -163,6 +163,10 @@
                                 <button id="show-headers-button" class="btn-icon" title="Show headers" aria-label="Show headers">
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
                                 </button>
+                                <button id="filter-history-button" class="btn-icon" title="Filters that matched this email" aria-label="Filters that matched this email" style="display:none;">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z"/></svg>
+                                    <span id="filter-history-count" class="filter-history-count"></span>
+                                </button>
                                 <button id="add-label-button" class="btn-icon" title="Add label" aria-label="Add label">
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z"/></svg>
                                 </button>
@@ -597,6 +601,17 @@
             </button>
         </div>
         <div id="headers-list" class="headers-list"></div>
+    </div>
+
+    <div id="filter-history-overlay" class="modal-overlay" data-action="close-modal" data-overlay="filter-history-overlay" data-modal="filter-history-modal"></div>
+    <div id="filter-history-modal" class="modal-card headers-modal" style="display:none;">
+        <div class="headers-modal-header">
+            <h3>Filters that matched</h3>
+            <button class="btn-icon" data-action="close-modal" data-overlay="filter-history-overlay" data-modal="filter-history-modal" title="Close" aria-label="Close">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+        </div>
+        <div id="filter-history-list" class="headers-list"></div>
     </div>
 
     <div id="filter-picker-overlay" class="modal-overlay" data-action="close-modal" data-overlay="filter-picker-overlay" data-modal="filter-picker-modal"></div>

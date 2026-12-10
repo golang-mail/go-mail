@@ -713,6 +713,12 @@ func filterAccount(store *cache.Store, account *cache.Account, filtersConfig fil
 
 	account.FilterMu.Lock()
 	defer account.FilterMu.Unlock()
+	defer func() {
+		pruneFilterHistory(store, account, time.Now())
+		if err := cache.DefaultFilterHistory().Flush(time.Now()); err != nil {
+			slog.Warn("failed to save filter history", "account", account.Name, "error", err)
+		}
+	}()
 
 	// Compile (or look up cached) per-account pipeline: account filtering,
 	// dependency graph, topological sort, wildcard targets, required mailboxes.
@@ -912,6 +918,7 @@ func filterAccount(store *cache.Store, account *cache.Account, filtersConfig fil
 							subject = email.Envelope.Subject
 						}
 						slog.Warn("message matches filter", "uid", uid, "subject", subject, "filter", f.Name, "actions", strings.Join(actionStrs, ", "))
+						cache.DefaultFilterHistory().Record(account.Name, cache.FilterHistoryKey(email, mboxName), f.ID, f.Name, mboxName, actionStrs, time.Now())
 						metrics.FilterMatchedTotal.Inc()
 						if verbose {
 							slog.Info("[filter-debug] MATCHED - executing actions", "filter", f.Name, "uid", uid, "subject", subject, "actions", strings.Join(actionStrs, ", "))
@@ -1058,6 +1065,31 @@ func filterAccount(store *cache.Store, account *cache.Account, filtersConfig fil
 		moveDests = newMoveDests
 	}
 	return
+}
+
+// filterHistoryPruneGrace keeps history of an email missing from the cache
+// for a while, since a moved email is absent until its destination syncs.
+const filterHistoryPruneGrace = 24 * time.Hour
+
+// pruneFilterHistory forgets filter history of emails no longer cached for
+// account, whichever way they left (UI or filter delete, server-side
+// expunge, mailbox removal).
+func pruneFilterHistory(store *cache.Store, account *cache.Account, now time.Time) {
+	history := cache.DefaultFilterHistory()
+	if !history.HasAccount(account.Name) {
+		return
+	}
+	present := map[string]bool{}
+	store.Mu.RLock()
+	for mboxName, mbox := range account.Mailboxes {
+		for _, email := range mbox.Emails {
+			present[cache.FilterHistoryKey(email, mboxName)] = true
+		}
+	}
+	store.Mu.RUnlock()
+	if n := history.Prune(account.Name, present, now.Add(-filterHistoryPruneGrace)); n > 0 {
+		slog.Debug("pruned filter history of deleted emails", "account", account.Name, "emails", n)
+	}
 }
 
 // runFiltersOnSelected runs all filters on specific UIDs in a single mailbox.

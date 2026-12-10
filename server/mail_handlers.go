@@ -417,6 +417,8 @@ func mailHandler(store *cache.Store) http.HandlerFunc {
 			"headers":     msg.Headers,
 			"labels":      msg.Labels,
 			"flags":       msg.Flags,
+			// Filters that matched this email, oldest first.
+			"filterHistory": cache.DefaultFilterHistory().Get(acc.Name, cache.FilterHistoryKey(msg, mailboxName)),
 		}
 		json.NewEncoder(w).Encode(resp)
 	}
