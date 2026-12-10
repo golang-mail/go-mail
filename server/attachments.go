@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
 var errAttachmentNotFound = errors.New("attachment not found")
@@ -54,15 +56,33 @@ func findAttachmentPart(e *message.Entity, name string) *message.Entity {
 	}
 }
 
-func partFilename(e *message.Entity) string {
-	if _, params, err := e.Header.ContentType(); err == nil && params["name"] != "" {
+func partFilename(e *message.Entity) string { return AttachmentName(e) }
+
+// AttachmentName is the name a part is listed and downloaded under: its
+// Content-Type name or Content-Disposition filename, else a stable fallback
+// for forwarded messages and inline images. The listing (main.getBody) and
+// the download lookup both use it, so every listed name can be found again.
+// It reads headers only, never the body.
+func AttachmentName(e *message.Entity) string {
+	ct, params, _ := e.Header.ContentType()
+	if params["name"] != "" {
 		return params["name"]
 	}
-	if _, params, err := e.Header.ContentDisposition(); err == nil {
-		return params["filename"]
+	if _, dparams, err := e.Header.ContentDisposition(); err == nil && dparams["filename"] != "" {
+		return dparams["filename"]
+	}
+	if strings.EqualFold(ct, "message/rfc822") {
+		return "forwarded-message.eml"
+	}
+	if strings.HasPrefix(ct, "image/") {
+		if cid := strings.Trim(e.Header.Get("Content-Id"), "<> "); cid != "" {
+			return "inline-" + safeNameRe.ReplaceAllString(cid, "_") + "." + strings.TrimPrefix(ct, "image/")
+		}
 	}
 	return ""
 }
+
+var safeNameRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 func attachmentHandler(store *cache.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -1163,63 +1163,83 @@ func getHeaders(entity *message.Entity) map[string]string {
 	return headers
 }
 
+// getBody picks the displayable body of a message and lists its attachments.
+// A part with Content-Disposition: attachment is always an attachment, even
+// when it is text, so attached .txt/.html files never leak into the body.
+// Calendar parts render as the event (and are listed too when named, for
+// "Add to calendar"). Forwarded messages and inline images the HTML does not
+// reference are listed so they stay downloadable. Names come from
+// server.AttachmentName, which the download handler also uses.
 func getBody(entity *message.Entity) (body, contentType string, attachments []string) {
 	var textBody, htmlBody, calBody string
 	var hasCal bool
-	// Collect inline images keyed by Content-ID (without angle brackets)
-	cidImages := make(map[string]string) // cid -> "data:<mime>;base64,..."
+	type inlineImage struct {
+		name, dataURI string
+		attached      bool // Content-Disposition: attachment
+	}
+	cidImages := make(map[string]inlineImage) // cid without angle brackets
+	var cidOrder []string                     // message order, for a stable list
+	addImage := func(cid string, img inlineImage) {
+		if _, seen := cidImages[cid]; !seen {
+			cidOrder = append(cidOrder, cid)
+		}
+		cidImages[cid] = img
+	}
+
+	readPart := func(path []int, part *message.Entity, what string) string {
+		b, err := io.ReadAll(part.Body)
+		if err != nil {
+			slog.Error("error reading "+what, "path", path, "error", err)
+		}
+		return string(b)
+	}
 
 	walkFunc := func(path []int, part *message.Entity, err error) error {
-		if err != nil {
+		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
 			slog.Error("error walking multipart", "path", path, "error", err)
 			return nil
 		}
 
-		ct, params, err := part.Header.ContentType()
+		ct, _, err := part.Header.ContentType()
 		if err != nil {
 			slog.Error("error getting content type", "path", path, "error", err)
 			return nil
 		}
-
-		// Check for inline image with Content-ID
-		cid := part.Header.Get("Content-Id")
-		if cid != "" {
-			cid = strings.TrimPrefix(cid, "<")
-			cid = strings.TrimSuffix(cid, ">")
+		if strings.HasPrefix(ct, "multipart/") {
+			return nil // container; Walk visits its children
 		}
+		disp, _, _ := part.Header.ContentDisposition()
+		isAttachment := strings.EqualFold(disp, "attachment")
+		name := server.AttachmentName(part)
 
-		if strings.HasPrefix(ct, "text/plain") {
-			b, err := io.ReadAll(part.Body)
-			if err != nil {
-				slog.Error("error reading text body", "path", path, "error", err)
-			}
-			textBody += string(b) + "\n"
-		} else if strings.HasPrefix(ct, "text/calendar") {
-			// Preserve calendar content type so the frontend can handle it
-			b, err := io.ReadAll(part.Body)
-			if err != nil {
-				slog.Error("error reading calendar body", "path", path, "error", err)
-			}
-			calBody += string(b) + "\n"
+		switch {
+		case strings.HasPrefix(ct, "text/calendar"):
+			calBody += readPart(path, part, "calendar body") + "\n"
 			hasCal = true
-		} else if strings.HasPrefix(ct, "text/html") {
-			b, err := io.ReadAll(part.Body)
-			if err != nil {
-				slog.Error("error reading html body", "path", path, "error", err)
+			if name != "" {
+				attachments = append(attachments, name)
 			}
-			htmlBody += string(b) + "\n"
-		} else if cid != "" && strings.HasPrefix(ct, "image/") {
-			// Inline image — read and convert to data URI
-			b, err := io.ReadAll(part.Body)
-			if err != nil {
-				slog.Error("error reading inline image", "path", path, "cid", cid, "error", err)
-			} else {
-				cidImages[cid] = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(b)
+		case isAttachment:
+			if name == "" {
+				name = "attachment"
 			}
-		} else if params["name"] != "" {
-			attachments = append(attachments, params["name"])
+			if cid := strings.Trim(part.Header.Get("Content-Id"), "<> "); cid != "" && strings.HasPrefix(ct, "image/") {
+				// May still be referenced inline; listed below either way.
+				addImage(cid, inlineImage{name: name, dataURI: "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString([]byte(readPart(path, part, "inline image"))), attached: true})
+				return nil
+			}
+			attachments = append(attachments, name)
+		case strings.HasPrefix(ct, "text/plain"):
+			textBody += readPart(path, part, "text body") + "\n"
+		case strings.HasPrefix(ct, "text/html"):
+			htmlBody += readPart(path, part, "html body") + "\n"
+		case strings.HasPrefix(ct, "image/") && part.Header.Get("Content-Id") != "":
+			cid := strings.Trim(part.Header.Get("Content-Id"), "<> ")
+			addImage(cid, inlineImage{name: name, dataURI: "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString([]byte(readPart(path, part, "inline image")))})
+		case name != "":
+			// Includes forwarded message/rfc822, which Walk does not descend into.
+			attachments = append(attachments, name)
 		}
-
 		return nil
 	}
 
@@ -1227,20 +1247,26 @@ func getBody(entity *message.Entity) (body, contentType string, attachments []st
 		slog.Error("failed to walk entity", "error", err)
 	}
 
-	// Replace cid: references in HTML with data URIs
-	if len(cidImages) > 0 && htmlBody != "" {
-		for cid, dataURI := range cidImages {
-			htmlBody = strings.ReplaceAll(htmlBody, "cid:"+cid, dataURI)
+	// Inline images: swap cid: references for data URIs; list the ones the
+	// HTML does not show (e.g. Apple Mail photos) or that are attachments.
+	for _, cid := range cidOrder {
+		img := cidImages[cid]
+		referenced := htmlBody != "" && strings.Contains(htmlBody, "cid:"+cid)
+		if referenced {
+			htmlBody = strings.ReplaceAll(htmlBody, "cid:"+cid, img.dataURI)
+		}
+		if (!referenced || img.attached) && img.name != "" {
+			attachments = append(attachments, img.name)
 		}
 	}
 
 	if hasCal {
 		contentType = "text/calendar"
-		// Prefer plain text + calendar, else html + calendar, else just calendar
-		if textBody != "" {
-			body = textBody + "\n" + calBody
-		} else if htmlBody != "" {
+		// The UI renders the event card plus the HTML (or plain) text around it.
+		if htmlBody != "" {
 			body = htmlBody + "\n" + calBody
+		} else if textBody != "" {
+			body = textBody + "\n" + calBody
 		} else {
 			body = calBody
 		}
