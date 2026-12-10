@@ -1326,6 +1326,62 @@ async function renderMails(accountName, mailboxName, mailsData, page, preserveSe
     }
 }
 
+// renderHtmlMailBody sanitizes html and renders it into target in a sandboxed
+// frame, with remote images blocked behind a bar in mailHeaderDiv.
+// mailBodyDiv carries the render token that drops stale async renders.
+async function renderHtmlMailBody(target, html, accountName, mailHeaderDiv, mailBodyDiv) {
+    const sanitized = DOMPurify.sanitize(html, {
+        ALLOW_DATA_ATTR: false,
+        ADD_ATTR: ['style', 'bgcolor', 'color', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border'],
+    });
+    // Remote images are blocked by default: loading them tells the sender
+    // that (and when) the mail was opened and leaks the client IP.
+    let bar = null;
+    const renderToken = mailBodyDiv.dataset.renderToken = String(Date.now() + Math.random());
+    const renderBody = async () => {
+        if (bar) { bar.remove(); bar = null; }
+        const allowedHosts = await getAllowedImageHosts(accountName);
+        if (mailBodyDiv.dataset.renderToken !== renderToken) return; // another mail was opened meanwhile
+        const blocked = blockRemoteContent(sanitized, allowedHosts);
+        renderEmailFrame(target, blocked.html, 'data: ' + [...allowedHosts].map(h => 'https://' + h).join(' '));
+        if (blocked.count === 0) return;
+        bar = document.createElement('div');
+        bar.className = 'remote-images-bar';
+        const msg = document.createElement('span');
+        msg.className = 'remote-images-msg';
+        msg.textContent = 'Remote images are blocked to protect your privacy.';
+        const showBtn = document.createElement('button');
+        showBtn.type = 'button';
+        showBtn.textContent = 'Show images';
+        showBtn.addEventListener('click', () => {
+            renderEmailFrame(target, sanitized, 'data: https:');
+            bar.remove();
+            bar = null;
+        });
+        const domains = document.createElement('div');
+        domains.className = 'remote-images-domains';
+        blocked.hosts.forEach(host => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'remote-images-domain';
+            chip.title = 'Always load images from ' + host;
+            chip.textContent = 'Always allow ' + host;
+            chip.addEventListener('click', async () => {
+                try {
+                    await allowImageHost(accountName, host);
+                    await renderBody();
+                } catch (err) {
+                    showToast('Could not save: ' + err.message, 'error');
+                }
+            });
+            domains.appendChild(chip);
+        });
+        bar.append(msg, showBtn, domains);
+        mailHeaderDiv.appendChild(bar);
+    };
+    await renderBody();
+}
+
 async function showMail(accountName, mailboxName, uid, e) {
     const mailContent = await fetchMail(accountName, mailboxName, uid);
     const mailHeaderDiv = document.getElementById('mail-header');
@@ -1498,8 +1554,11 @@ async function showMail(accountName, mailboxName, uid, e) {
 
             const whenText = (dtstart ? formatICalDate(dtstart, dtstartTZID) : '') + (dtend ? ' - ' + formatICalDate(dtend, dtendTZID) : '');
 
+            // Mails with an .ics part often carry an HTML body too (e.g.
+            // absence.io); render that as HTML rather than as escaped source.
+            const noteIsHtml = /<(html|body|table|div|p|br|span|a|img)\b/i.test(noteText);
             let out = '';
-            if (noteText) {
+            if (noteText && !noteIsHtml) {
                 out += `<div style="margin-bottom:12px; white-space: pre-wrap; font-family: sans-serif;">${escapeHtml(noteText)}</div>`;
             }
             out += '<div style="border:1px solid var(--border-color); padding:16px; background:var(--white); max-width:900px; border-radius:8px;">';
@@ -1512,7 +1571,11 @@ async function showMail(accountName, mailboxName, uid, e) {
                 out += `<div style="margin-bottom:8px;"><a href="${icsUrl}" download style="margin-right:8px;">Add to calendar</a>`;
                 out += ` <span style="color:var(--secondary-color); font-size:0.9em;">(${escapeHtml(icsName)})</span></div>`;
             }
-            out += `<div style="margin-bottom:12px; display:flex; gap:8px;">
+            // Replying needs an organizer; METHOD:PUBLISH (or an event with no
+            // organizer) is informational, so there is nothing to answer.
+            const calMethod = ((unfolded.match(/^METHOD:(.*)$/im) || [])[1] || '').trim().toUpperCase();
+            const canRsvp = organizer !== '' && (calMethod === '' || calMethod === 'REQUEST');
+            if (canRsvp) out += `<div style="margin-bottom:12px; display:flex; gap:8px;">
                         <button id="rsvp-accept-${uid}" class="btn btn-success" style="padding:6px 20px;">Accept</button>
                         <button id="rsvp-tentative-${uid}" class="btn btn-warning" style="padding:6px 20px;">Tentative</button>
                         <button id="rsvp-decline-${uid}" class="btn btn-danger" style="padding:6px 20px;">Decline</button>
@@ -1539,6 +1602,12 @@ async function showMail(accountName, mailboxName, uid, e) {
                 mailBodyDiv.innerHTML = `<pre style="white-space: pre-wrap;">${safe.replace(/(\r\n|\n|\r)/gm, '\n')}</pre>`;
             } else {
                 mailBodyDiv.innerHTML = out;
+            }
+            if (noteText && noteIsHtml) {
+                const htmlPart = document.createElement('div');
+                htmlPart.style.marginTop = '12px';
+                mailBodyDiv.appendChild(htmlPart);
+                await renderHtmlMailBody(htmlPart, noteText, accountName, mailHeaderDiv, mailBodyDiv);
             }
 
             const mailQuery = `account=${encodeURIComponent(accountName)}&mailbox=${encodeURIComponent(mailboxName)}&uid=${encodeURIComponent(uid)}`;
@@ -1584,56 +1653,7 @@ async function showMail(accountName, mailboxName, uid, e) {
         mailBodyDiv.innerHTML = escapeHtml(mailContent.body).replace(/(\r\n|\n|\r)/gm, "<br>");
     } else {
         // Default: render as HTML (sanitized)
-        const sanitized = DOMPurify.sanitize(mailContent.body, {
-            ALLOW_DATA_ATTR: false,
-            ADD_ATTR: ['style', 'bgcolor', 'color', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border'],
-        });
-        // Remote images are blocked by default: loading them tells the sender
-        // that (and when) the mail was opened and leaks the client IP.
-        let bar = null;
-        const renderToken = mailBodyDiv.dataset.renderToken = String(Date.now() + Math.random());
-        const renderBody = async () => {
-            if (bar) { bar.remove(); bar = null; }
-            const allowedHosts = await getAllowedImageHosts(accountName);
-            if (mailBodyDiv.dataset.renderToken !== renderToken) return; // another mail was opened meanwhile
-            const blocked = blockRemoteContent(sanitized, allowedHosts);
-            renderEmailFrame(mailBodyDiv, blocked.html, 'data: ' + [...allowedHosts].map(h => 'https://' + h).join(' '));
-            if (blocked.count === 0) return;
-            bar = document.createElement('div');
-            bar.className = 'remote-images-bar';
-            const msg = document.createElement('span');
-            msg.className = 'remote-images-msg';
-            msg.textContent = 'Remote images are blocked to protect your privacy.';
-            const showBtn = document.createElement('button');
-            showBtn.type = 'button';
-            showBtn.textContent = 'Show images';
-            showBtn.addEventListener('click', () => {
-                renderEmailFrame(mailBodyDiv, sanitized, 'data: https:');
-                bar.remove();
-                bar = null;
-            });
-            const domains = document.createElement('div');
-            domains.className = 'remote-images-domains';
-            blocked.hosts.forEach(host => {
-                const chip = document.createElement('button');
-                chip.type = 'button';
-                chip.className = 'remote-images-domain';
-                chip.title = 'Always load images from ' + host;
-                chip.textContent = 'Always allow ' + host;
-                chip.addEventListener('click', async () => {
-                    try {
-                        await allowImageHost(accountName, host);
-                        await renderBody();
-                    } catch (err) {
-                        showToast('Could not save: ' + err.message, 'error');
-                    }
-                });
-                domains.appendChild(chip);
-            });
-            bar.append(msg, showBtn, domains);
-            mailHeaderDiv.appendChild(bar);
-        };
-        await renderBody();
+        await renderHtmlMailBody(mailBodyDiv, mailContent.body, accountName, mailHeaderDiv, mailBodyDiv);
     }
     document.getElementById('mail-content').dataset.uid = uid;
     document.getElementById('mail-content').dataset.account = accountName;

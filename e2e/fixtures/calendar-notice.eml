@@ -1,0 +1,29 @@
+From: HR Tool <hello@hr.example.com>
+To: victim@test.local
+Subject: Absence request accepted!(Vacation)
+Date: Mon, 07 Dec 2026 09:38:24 +0000
+Message-ID: <absence-notice-1@hr.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/html; charset=UTF-8
+
+<!DOCTYPE html><html><head><title>Absence request accepted!</title></head>
+<body><table width="100%"><tr><td><p>Hello Test User,</p>
+<p>Your request has been approved!</p></td></tr></table></body></html>
+--b1
+Content-Type: text/calendar; charset=UTF-8
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:hr-tool-calendar
+BEGIN:VEVENT
+UID:hr-event-1
+DTSTAMP:20261208T000000
+DTSTART;VALUE=DATE:20261224
+DTEND;VALUE=DATE:20261225
+SUMMARY:Vacation - Test User
+END:VEVENT
+END:VCALENDAR
+--b1--

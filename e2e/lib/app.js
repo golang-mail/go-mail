@@ -30,8 +30,9 @@ const BOOT_ATTEMPTS = 3;
 // Go's net package wording for a lost port race, on the web or mail ports.
 const BIND_FAILURE = /address already in use/;
 
-// Seeds are appended in order: xss.eml is UID 1, invite.eml UID 2.
-const SEEDS = ['xss.eml', 'invite.eml'].map((f) => path.join(FIXTURES_DIR, f));
+// Seeds are appended in order: xss.eml is UID 1, invite.eml UID 2,
+// calendar-notice.eml UID 3.
+const SEEDS = ['xss.eml', 'invite.eml', 'calendar-notice.eml'].map((f) => path.join(FIXTURES_DIR, f));
 
 function writeConfig(cfgDir, mailStore, ports) {
   fs.writeFileSync(path.join(cfgDir, 'server.yml'),
