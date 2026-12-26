@@ -65,6 +65,7 @@ let allFilters = [];
 
 // ==================== Labels Management ====================
 let labelsData = [];
+let labelsReady = null;
 
 let labelEditorAccounts = [];
 
@@ -503,7 +504,7 @@ main().then(() => {
     });
 
     // Load labels data on init
-    loadLabelsData();
+    labelsLoaded();
 });
 
 // Cached list of plugin names (populated on first filter editor open).

@@ -1145,7 +1145,7 @@ async function renderMails(accountName, mailboxName, mailsData, page, preserveSe
             subjectText.textContent = subject;
             subjectArea.appendChild(subjectText);
 
-            appendOrderedChips(subjectArea, mail.labels, mail.flags);
+            appendOrderedChips(subjectArea, mail);
 
             row.appendChild(subjectArea);
 
@@ -1412,21 +1412,9 @@ async function showMail(accountName, mailboxName, uid, e) {
     if (mailContent.cc && mailContent.cc.length > 0) recipientParts.push('cc: ' + formatMailAddressList(mailContent.cc, formatMailAddressShort));
     if (mailContent.bcc && mailContent.bcc.length > 0) recipientParts.push('bcc: ' + formatMailAddressList(mailContent.bcc, formatMailAddressShort));
 
-    let labelChipsHTML = '<div id="email-labels" style="margin:4px 0 8px 0;">';
-    orderedChipsFor(mailContent.labels, mailContent.flags).forEach(item => {
-        const safe = escapeAttr(item.name);
-        if (item.kind === 'orphan') {
-            labelChipsHTML += `<span class="flag-chip flag-chip-removable" data-label="${safe}" title="IMAP flag">${safe}<span class="label-chip-x">&times;</span></span>`;
-        } else {
-            const color = (item.def && item.def.color) || '#888';
-            const title = item.kind === 'imap' ? ' title="IMAP keyword (defined label)"' : '';
-            labelChipsHTML += `<span class="label-chip label-chip-removable" style="background-color:${color};" data-label="${safe}"${title}>${safe}<span class="label-chip-x">&times;</span></span>`;
-        }
-    });
-    labelChipsHTML += '</div>';
     let headerHTML = `
         <div class="email-subject-bar">${DOMPurify.sanitize(subject)}</div>
-        ${labelChipsHTML}
+        <div id="email-labels"></div>
         <div class="email-header">
             <div class="email-header-avatar" style="background-color:${avatarColor}">${initials}</div>
             <div class="email-header-info">
@@ -1700,25 +1688,7 @@ async function showMail(accountName, mailboxName, uid, e) {
                             const data = await res.json();
                             mailContent.labels = data.labels;
                             if (data.flags) mailContent.flags = data.flags;
-                            const container = document.getElementById('email-labels');
-                            if (container) {
-                                container.innerHTML = '';
-                                orderedChipsFor(data.labels, data.flags || mailContent.flags).forEach(item => {
-                                    const chip = document.createElement('span');
-                                    if (item.kind === 'orphan') {
-                                        chip.className = 'flag-chip flag-chip-removable';
-                                        chip.title = 'IMAP flag';
-                                    } else {
-                                        chip.className = 'label-chip label-chip-removable';
-                                        chip.style.backgroundColor = (item.def && item.def.color) || '#888';
-                                        if (item.kind === 'imap') chip.title = 'IMAP keyword (defined label)';
-                                    }
-                                    chip.dataset.label = item.name;
-                                    chip.innerHTML = DOMPurify.sanitize(item.name) + '<span class="label-chip-x">&times;</span>';
-                                    chip.onclick = () => removeEmailLabel(accountName, mailboxName, uid, item.name, mailContent);
-                                    container.appendChild(chip);
-                                });
-                            }
+                            renderEmailLabels(accountName, mailboxName, uid, mailContent);
                         }
                     };
                 }
@@ -1729,10 +1699,7 @@ async function showMail(accountName, mailboxName, uid, e) {
         document.getElementById('label-picker-modal').style.display = 'block';
     };
 
-    // Wire up label chip remove handlers (covers both local labels and IMAP flags).
-    document.querySelectorAll('#email-labels .label-chip-removable, #email-labels .flag-chip-removable').forEach(chip => {
-        chip.onclick = () => removeEmailLabel(accountName, mailboxName, uid, chip.dataset.label, mailContent);
-    });
+    renderEmailLabels(accountName, mailboxName, uid, mailContent);
 
     // Update spam button based on current mailbox
     const spamBtn = document.getElementById('spam-button');
@@ -2002,6 +1969,7 @@ function attachContainerDnd(container) {
 }
 
 async function renderFromHash() {
+    await labelsLoaded();
     const hash = window.location.hash.substring(1);
     if (!hash) {
         if (document.querySelector('.account-tablinks')) {

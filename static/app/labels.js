@@ -18,6 +18,13 @@ async function loadLabelsData() {
     } catch (e) { /* ignore */ }
 }
 
+// Resolves once the label definitions have loaded for the first time. Views wait
+// for it: without definitions chips have no colour and hidden labels would show.
+function labelsLoaded() {
+    if (!labelsReady) labelsReady = loadLabelsData();
+    return labelsReady;
+}
+
 async function loadLabels() {
     try {
         const res = await fetch('/api/labels', { credentials: 'include' });
@@ -62,7 +69,7 @@ function renderLabelsList(labels) {
         ];
         return `<div class="filter-card filter-card-compact" data-name="${escapeAttr(l.name)}">
             <div class="filter-card-head">
-                <div class="filter-card-name"><span class="label-chip" style="background-color:${escapeAttr(l.color || '#888')}">${escapeHtml(l.name)}</span></div>
+                <div class="filter-card-name"><span class="label-chip" style="--chip:${escapeAttr(l.color || '#888888')}"><span class="label-chip-text">${escapeHtml(l.name)}</span></span></div>
                 <div class="filter-card-summary">${parts.join('<span class="filter-card-joiner">&middot;</span>')}</div>
                 <div class="filter-card-scope">${scope}</div>
                 <div class="filter-card-tools">
@@ -180,35 +187,7 @@ async function removeEmailLabel(accountName, mailboxName, uid, labelName, mailCo
         const data = await res.json();
         mailContent.labels = data.labels;
         mailContent.flags = data.flags;
-        const container = document.getElementById('email-labels');
-        if (container) {
-            container.innerHTML = '';
-            const addRemovableChip = (l, color, title) => {
-                const chip = document.createElement('span');
-                chip.className = 'label-chip label-chip-removable';
-                chip.style.backgroundColor = color;
-                chip.dataset.label = l;
-                if (title) chip.title = title;
-                chip.innerHTML = DOMPurify.sanitize(l) + '<span class="label-chip-x">&times;</span>';
-                chip.onclick = () => removeEmailLabel(accountName, mailboxName, uid, l, mailContent);
-                container.appendChild(chip);
-            };
-            orderedChipsFor(data.labels, data.flags).forEach(item => {
-                if (item.kind === 'orphan') {
-                    const chip = document.createElement('span');
-                    chip.className = 'flag-chip flag-chip-removable';
-                    chip.dataset.label = item.name;
-                    chip.title = 'IMAP flag';
-                    chip.innerHTML = DOMPurify.sanitize(item.name) + '<span class="label-chip-x">&times;</span>';
-                    chip.onclick = () => removeEmailLabel(accountName, mailboxName, uid, item.name, mailContent);
-                    container.appendChild(chip);
-                } else {
-                    const color = (item.def && item.def.color) || '#888';
-                    const title = item.kind === 'imap' ? 'IMAP keyword (defined label)' : undefined;
-                    addRemovableChip(item.name, color, title);
-                }
-            });
-        }
+        renderEmailLabels(accountName, mailboxName, uid, mailContent);
     }
 }
 

@@ -33,7 +33,8 @@
     --row-shadow: #dadce0;
     --tree-line: #ccc;
     --contrast-text: white;
-    --chip-text: #fff;
+    --chip-ink: #000;
+    --chip-paper: #fff;
     --warning-text: #212529;
     --accent-color: var(--accent-color);
 
@@ -93,7 +94,8 @@
     --row-shadow: #3c4043;
     --tree-line: #5f6368;
     --contrast-text: #1f1f1f;
-    --chip-text: #1f1f1f;
+    --chip-ink: #fff;
+    --chip-paper: #1f1f1f;
     --warning-text: #1f1f1f;
     --accent-color: #8ab4f8;
     --shadow-1: 0 1px 2px 0 rgba(0,0,0,0.5), 0 1px 3px 1px rgba(0,0,0,0.3);
@@ -1083,7 +1085,8 @@ body {
     --separator-color: #f0f0f0;
     --toolbar-bg: #f8f9fa;
     --contrast-text: white;
-    --chip-text: #fff;
+    --chip-ink: #000;
+    --chip-paper: #fff;
     --warning-text: #212529;
     --btn-shadow: rgba(60,64,67,0.3);
     --row-shadow: #dadce0;
@@ -1882,62 +1885,147 @@ input:checked + .slider:before {
 }
 
 /* ==================== Label Chips ==================== */
-.label-chip {
-    display: inline-block;
-    padding: 1px 8px;
-    border-radius: 10px;
-    font-size: 11px;
-    font-weight: 500;
-    margin-left: 6px;
-    color: var(--chip-text);
-    vertical-align: middle;
-    line-height: 18px;
-}
-
-.label-chip-removable {
-    cursor: pointer;
-    padding-right: 4px;
-}
-
-/* Custom IMAP keyword (flag) chips. Outlined to distinguish from filled label chips
-   that come from go-mail's own label system. */
-.flag-chip {
-    display: inline-block;
+/* Labels set --chip to their colour; fill, border and text are derived from it
+   so every colour stays readable in both themes. */
+.label-chip,
+.flag-chip,
+.label-chip-more {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    max-width: 140px;
+    height: 20px;
     padding: 0 7px;
-    border-radius: 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
     font-size: 11px;
     font-weight: 500;
-    margin-left: 6px;
-    color: var(--secondary-color, #5f6368);
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.label-chip {
+    --chip: #888888;
+    color: color-mix(in srgb, var(--chip) 48%, var(--chip-ink));
+    background: color-mix(in srgb, var(--chip) 16%, var(--chip-paper));
+    border-color: color-mix(in srgb, var(--chip) 40%, var(--chip-paper));
+}
+
+/* Custom IMAP keywords without a label definition: outline only */
+.flag-chip {
+    color: var(--secondary-color);
+    border-color: var(--border-color);
+}
+
+.label-chip-more {
+    padding: 0 5px;
+    color: var(--secondary-color);
+    background: var(--hover-bg);
+}
+
+.label-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 16px;
+}
+
+.label-chip-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0 -4px 0 3px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
     background: transparent;
-    border: 1px solid var(--border-color, #dadce0);
-    vertical-align: middle;
-    line-height: 17px;
-}
-
-.flag-chip-removable {
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    opacity: 0.6;
     cursor: pointer;
-    padding-right: 4px;
 }
 
-.flag-chip-removable .label-chip-x {
-    margin-left: 4px;
-    font-size: 13px;
-    opacity: 0.7;
-}
-
-.flag-chip-removable .label-chip-x:hover {
+.label-chip-x:hover,
+.label-chip-x:focus-visible {
     opacity: 1;
+    background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
-.label-chip-removable .label-chip-x {
-    margin-left: 4px;
+/* Chips in a mail list row, after the subject */
+.mail-chips {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 4px;
+    margin-left: 8px;
+}
+
+/* Author, full subject and all labels, shown while hovering a row's chips */
+#chip-popover {
+    position: fixed;
+    z-index: 1000;
+    width: max-content;
+    max-width: min(440px, calc(100% - 8px));
+    padding: 10px 12px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--white);
+    box-shadow: var(--shadow-2);
+    pointer-events: none;
+}
+
+.chip-popover-author {
     font-size: 13px;
-    opacity: 0.7;
+    font-weight: 600;
+    color: var(--dark-text);
+    overflow-wrap: anywhere;
 }
 
-.label-chip-removable .label-chip-x:hover {
-    opacity: 1;
+.chip-popover-author span {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--secondary-color);
+}
+
+.chip-popover-subject {
+    margin: 4px 0 10px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--dark-text);
+    overflow-wrap: anywhere;
+}
+
+.chip-popover-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#chip-popover .label-chip,
+#chip-popover .flag-chip {
+    max-width: 280px;
+}
+
+/* Label bar of the open email */
+#email-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 16px 8px;
+}
+
+#email-labels:empty {
+    display: none;
+}
+
+#email-labels .label-chip,
+#email-labels .flag-chip {
+    max-width: 280px;
+    height: 24px;
+    padding: 0 9px;
+    font-size: 12px;
 }
 
 /* ==================== Label Editor ==================== */
@@ -2297,19 +2385,6 @@ input:checked + .slider:before {
     margin-top: 0;
     flex: 1 1 auto;
     min-width: 0;
-}
-
-.label-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 12px;
-    border-radius: 12px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--chip-text);
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .plugin-version {
@@ -2923,7 +2998,11 @@ input:checked + .slider:before {
         grid-area: subject;
         min-width: 0;
     }
-    .mail-subject-text { font-size: 13px; }
+    .mail-subject-text { font-size: 13px; max-width: 100%; }
+    /* Chips get their own line under the subject */
+    .mail-subject-area:has(.mail-chips) { flex-wrap: wrap; row-gap: 4px; }
+    .mail-chips { flex: 1 0 100%; min-width: 0; margin-left: 0; overflow: hidden; }
+    #email-labels { padding: 0 12px 8px; }
     .mail-date {
         grid-area: date;
         min-width: 0;

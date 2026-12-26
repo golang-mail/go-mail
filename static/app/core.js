@@ -45,20 +45,114 @@ function orderedChipsFor(labels, flags) {
     return items;
 }
 
-function appendOrderedChips(container, labels, flags) {
-    orderedChipsFor(labels, flags).forEach(item => {
-        const chip = document.createElement('span');
-        if (item.kind === 'orphan') {
-            chip.className = 'flag-chip';
-            chip.title = 'IMAP flag';
-        } else {
-            chip.className = 'label-chip';
-            chip.style.backgroundColor = (item.def && item.def.color) || '#888';
-            if (item.kind === 'imap') chip.title = 'IMAP keyword (defined label)';
+// Builds one chip. onRemove adds a remove button; the chip body itself is inert
+// so a stray click cannot drop a label.
+function buildChip(item, onRemove) {
+    const chip = document.createElement('span');
+    chip.dataset.label = item.name;
+    if (item.kind === 'orphan') {
+        chip.className = 'flag-chip';
+        chip.title = `${item.name} (IMAP flag)`;
+    } else {
+        chip.className = 'label-chip';
+        chip.style.setProperty('--chip', (item.def && item.def.color) || '#888888');
+        chip.title = item.kind === 'imap' ? `${item.name} (IMAP keyword)` : item.name;
+    }
+    const text = document.createElement('span');
+    text.className = 'label-chip-text';
+    text.textContent = item.name;
+    chip.appendChild(text);
+    if (onRemove) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'label-chip-x';
+        x.title = `Remove ${item.name}`;
+        x.setAttribute('aria-label', x.title);
+        x.innerHTML = '&times;';
+        x.onclick = () => onRemove(item.name);
+        chip.appendChild(x);
+    }
+    return chip;
+}
+
+// List rows show the first MAX_ROW_CHIPS labels and fold the rest into "+N";
+// hovering the chips shows the author, the full subject and every label.
+const MAX_ROW_CHIPS = 3;
+
+function hideChipPopover() {
+    const pop = document.getElementById('chip-popover');
+    if (pop) pop.remove();
+}
+
+function showChipPopover(anchor, mail, items) {
+    hideChipPopover();
+    const pop = document.createElement('div');
+    pop.id = 'chip-popover';
+    const addLine = (className, text) => {
+        const line = document.createElement('div');
+        line.className = className;
+        line.textContent = text;
+        pop.appendChild(line);
+        return line;
+    };
+    const from = mail.from && mail.from[0];
+    if (from) {
+        const address = mailAddressEmail(from);
+        const author = addLine('chip-popover-author', from.PersonalName || address);
+        if (from.PersonalName && address) {
+            const email = document.createElement('span');
+            email.textContent = address;
+            author.append(' ', email);
         }
-        chip.textContent = item.name;
-        container.appendChild(chip);
-    });
+    }
+    addLine('chip-popover-subject', mail.subject || '[No Subject]');
+    addLine('chip-popover-labels', '').append(...items.map(item => buildChip(item)));
+    document.body.appendChild(pop);
+    // Rects are in zoomed px (html { zoom: --ui-scale }), style lengths are not.
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
+    const a = anchor.getBoundingClientRect();
+    const p = pop.getBoundingClientRect();
+    const gap = 4;
+    const left = Math.max(gap, Math.min(a.right - p.width, window.innerWidth - p.width - gap));
+    const below = a.bottom + gap;
+    const top = below + p.height > window.innerHeight ? a.top - p.height - gap : below;
+    pop.style.left = `${left / scale}px`;
+    pop.style.top = `${top / scale}px`;
+    // The row can scroll away or be re-rendered without a mouseleave.
+    window.addEventListener('scroll', hideChipPopover, { capture: true, once: true });
+}
+
+function appendOrderedChips(container, mail) {
+    hideChipPopover();
+    const items = orderedChipsFor(mail.labels, mail.flags);
+    if (!items.length) return;
+    const group = document.createElement('span');
+    group.className = 'mail-chips';
+    // Folding a single chip would not save any room.
+    const shown = items.length <= MAX_ROW_CHIPS + 1 ? items.length : MAX_ROW_CHIPS;
+    items.slice(0, shown).forEach(item => group.appendChild(buildChip(item)));
+    if (shown < items.length) {
+        const rest = items.slice(shown).map(item => item.name);
+        const more = document.createElement('span');
+        more.className = 'label-chip-more';
+        more.textContent = `+${rest.length}`;
+        more.setAttribute('aria-label', `More labels: ${rest.join(', ')}`);
+        group.appendChild(more);
+    }
+    // The popover replaces the native tooltips of the visible chips.
+    group.querySelectorAll('[title]').forEach(chip => chip.removeAttribute('title'));
+    group.addEventListener('mouseenter', () => showChipPopover(group, mail, items));
+    group.addEventListener('mouseleave', hideChipPopover);
+    group.addEventListener('click', hideChipPopover);
+    container.appendChild(group);
+}
+
+// Fills the open email's label bar with removable chips.
+function renderEmailLabels(accountName, mailboxName, uid, mailContent) {
+    const container = document.getElementById('email-labels');
+    if (!container) return;
+    container.replaceChildren(...orderedChipsFor(mailContent.labels, mailContent.flags).map(item =>
+        buildChip(item, name => removeEmailLabel(accountName, mailboxName, uid, name, mailContent))));
 }
 
 function checkResponse(response) {

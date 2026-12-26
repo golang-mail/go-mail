@@ -72,7 +72,7 @@ async function runSearch() {
             subjectText.className = 'mail-subject-text';
             subjectText.textContent = subject;
             subjectArea.appendChild(subjectText);
-            appendOrderedChips(subjectArea, mail.labels, mail.flags);
+            appendOrderedChips(subjectArea, mail);
             const mailboxTag = document.createElement('span');
             mailboxTag.className = 'mail-snippet';
             mailboxTag.textContent = ` \u2014 ${mail.mailbox}`;
