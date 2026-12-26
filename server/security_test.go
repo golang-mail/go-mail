@@ -21,6 +21,10 @@ func TestSanitizeRecipients(t *testing.T) {
 		{"header injection via CRLF", []string{"a@b.com\r\nBcc: victim@x.com"}, nil, true},
 		{"header injection via LF", []string{"a@b.com\nBcc: victim@x.com"}, nil, true},
 		{"garbage", []string{"not-an-address"}, nil, true},
+		{"outlook single-quoted", []string{"'jdoe@example.com' <'jdoe@example.com'>"}, []string{"<jdoe@example.com>"}, false},
+		{"single-quoted name", []string{"'Sam Rivers' <srivers@example.org>"}, []string{`"Sam Rivers" <srivers@example.org>`}, false},
+		{"stray apostrophe kept", []string{"Alex Moreau' <amoreau@example.net>"}, []string{`"Alex Moreau'" <amoreau@example.net>`}, false},
+		{"lenient still blocks CRLF", []string{"'x' <'a@b.com\r\nBcc: v@x.com'>"}, nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

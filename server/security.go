@@ -24,13 +24,52 @@ func sanitizeRecipients(in []string) ([]string, error) {
 		if s == "" {
 			continue
 		}
-		addr, err := netmail.ParseAddress(s)
+		addr, err := parseRecipient(s)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, addr.String())
 	}
 	return out, nil
+}
+
+// parseRecipient parses one address with net/mail, falling back to a lenient
+// form for what Outlook puts in headers: single-quoted names and addresses,
+// e.g. 'a@b.com' <'a@b.com'>. The bare addr-spec must still parse strictly,
+// so CR/LF and other junk are still rejected.
+func parseRecipient(s string) (*netmail.Address, error) {
+	s = strings.TrimSpace(s)
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, fmt.Errorf("invalid address %q", s)
+	}
+	addr, err := netmail.ParseAddress(s)
+	if err != nil {
+		name, spec := s, s
+		if lt := strings.LastIndex(s, "<"); lt >= 0 && strings.HasSuffix(s, ">") {
+			name, spec = s[:lt], s[lt+1:len(s)-1]
+		} else {
+			name = ""
+		}
+		spec = trimQuotes(spec)
+		bare, err2 := netmail.ParseAddress("<" + spec + ">")
+		if err2 != nil {
+			return nil, err
+		}
+		addr = &netmail.Address{Name: strings.TrimSpace(name), Address: bare.Address}
+	}
+	addr.Name = trimQuotes(addr.Name)
+	if strings.EqualFold(addr.Name, addr.Address) {
+		addr.Name = ""
+	}
+	return addr, nil
+}
+
+func trimQuotes(s string) string {
+	s = strings.TrimSpace(s)
+	for len(s) >= 2 && (s[0] == '\'' && s[len(s)-1] == '\'' || s[0] == '"' && s[len(s)-1] == '"') {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
 }
 
 // isForbiddenCrossSite reports whether a state-changing request looks like a

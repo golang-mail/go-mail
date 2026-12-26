@@ -222,7 +222,7 @@ func envelopeAddresses(list []string) []*cache.Address {
 			continue
 		}
 		name, email := "", s
-		if parsed, err := netmail.ParseAddress(s); err == nil {
+		if parsed, err := parseRecipient(s); err == nil {
 			name, email = parsed.Name, parsed.Address
 		}
 		out = append(out, envelopeAddress(name, email))

@@ -107,10 +107,15 @@ func sendMailHandler(store *cache.Store) http.HandlerFunc {
 		rcptMap := make(map[string]struct{})
 		var recipients []string
 		for _, r := range append(append(req.To, req.Cc...), req.Bcc...) {
-			rr := strings.TrimSpace(r)
-			if rr == "" {
+			if strings.TrimSpace(r) == "" {
 				continue
 			}
+			a, err := parseRecipient(r)
+			if err != nil {
+				http.Error(w, "invalid recipient address", http.StatusBadRequest)
+				return
+			}
+			rr := a.Address
 			if _, ok := rcptMap[rr]; !ok {
 				rcptMap[rr] = struct{}{}
 				recipients = append(recipients, rr)
